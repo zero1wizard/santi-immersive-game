@@ -1,0 +1,256 @@
+import { useEffect, useMemo, useState } from 'react';
+import { characters } from '../data/characters';
+import { operations } from '../data/operations';
+import { researchNodes } from '../data/research';
+import { clearState, loadState, saveState } from './storage';
+import { useGameHotkeys } from './useGameHotkeys';
+import { createInitialState } from '../engine/initialState';
+import {
+  canUseOperation,
+  executeTurn,
+  getActiveEvent,
+  getResearchStatus,
+  setActiveResearch,
+  setSelectedChoice,
+  setSelectedOperation,
+  setView,
+  summarizeState,
+} from '../engine/reducer';
+import type { GameState, ViewKey } from '../engine/types';
+import { CharacterCard } from '../ui/components/CharacterCard';
+import { EventPanel } from '../ui/components/EventPanel';
+import { OperationCard } from '../ui/components/OperationCard';
+import { ResearchCard } from '../ui/components/ResearchCard';
+import { StatCard } from '../ui/components/StatCard';
+import { TimelineList } from '../ui/components/TimelineList';
+import './styles.css';
+
+const tabs: Array<{ id: ViewKey; label: string }> = [
+  { id: 'dashboard', label: '1 指挥总览' },
+  { id: 'council', label: '2 理事会' },
+  { id: 'research', label: '3 研究' },
+  { id: 'operations', label: '4 行动' },
+  { id: 'timeline', label: '5 时间线' },
+  { id: 'summary', label: '6 终局' },
+];
+
+function App() {
+  const [state, setState] = useState<GameState>(() => loadState());
+  const [seedInput, setSeedInput] = useState(String(loadState().seed));
+  const activeEvent = useMemo(() => getActiveEvent(state), [state]);
+  const researchStatus = useMemo(() => getResearchStatus(state), [state]);
+  const summary = useMemo(() => summarizeState(state), [state]);
+
+  useEffect(() => {
+    saveState(state);
+  }, [state]);
+
+  const handleSave = () => saveState(state);
+  const handleLoad = () => setState(loadState());
+  const handleEndTurn = () => setState((current) => executeTurn(current).state);
+
+  useGameHotkeys({
+    onViewChange: (view) => setState((current) => setView(current, view)),
+    onEndTurn: handleEndTurn,
+    onSave: handleSave,
+    onLoad: handleLoad,
+  });
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => {
+      const operation = operations.find((item) => item.shortcut.toLowerCase() === event.key.toLowerCase());
+      if (!operation) {
+        return;
+      }
+      setState((current) =>
+        canUseOperation(current, operation.id)
+          ? setSelectedOperation(current, current.selectedOperationId === operation.id ? null : operation.id)
+          : current,
+      );
+    };
+
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
+
+  return (
+    <main className="shell">
+      <aside className="sidebar">
+        <div className="brand-block">
+          <div className="eyebrow">Dark Forest: Crisis Command</div>
+          <h1>黑暗森林危机指挥</h1>
+          <p>观察 → 分析 → 决策 → 执行 → 后果</p>
+        </div>
+        <nav className="tab-list">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              className={state.activeView === tab.id ? 'active' : ''}
+              onClick={() => setState((current) => setView(current, tab.id))}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+        <section className="panel sidebar-panel">
+          <div className="eyebrow">运行控制</div>
+          <div className="seed-controls">
+            <input value={seedInput} onChange={(event) => setSeedInput(event.target.value)} />
+            <button onClick={() => setState(createInitialState(seedInput || 'DFCC-MVP'))}>新局</button>
+          </div>
+          <div className="button-row">
+            <button onClick={handleSave}>保存 S</button>
+            <button onClick={handleLoad}>载入 L</button>
+            <button
+              onClick={() => {
+                clearState();
+                setState(createInitialState('DFCC-MVP'));
+              }}
+            >
+              重置
+            </button>
+          </div>
+        </section>
+        <section className="panel sidebar-panel">
+          <div className="eyebrow">状态摘要</div>
+          <div className="summary-stack">
+            <span>{summary.month}</span>
+            <strong>{summary.eventTitle}</strong>
+            <span>{summary.deterrenceBand}</span>
+            <span>威胁指数 {state.threat}</span>
+          </div>
+        </section>
+      </aside>
+
+      <section className="content">
+        <header className="topbar">
+          <div>
+            <div className="eyebrow">月度总览</div>
+            <h2>
+              第 {state.turn}/{state.maxTurns} 回合 · {summary.month}
+            </h2>
+          </div>
+          <div className="button-row">
+            <button onClick={handleEndTurn} className="primary-button">
+              结束回合 Enter
+            </button>
+          </div>
+        </header>
+
+        <section className="stats-grid">
+          <StatCard label="能源" value={state.resources.energy} resourceKey="energy" />
+          <StatCard label="算力" value={state.resources.compute} resourceKey="compute" />
+          <StatCard label="公众信任" value={state.resources.publicTrust} resourceKey="publicTrust" />
+          <StatCard label="工业产能" value={state.resources.industrialCapacity} resourceKey="industrialCapacity" />
+          <StatCard label="威慑值" value={state.resources.deterrence} resourceKey="deterrence" />
+          <StatCard label="暴露风险" value={state.resources.exposureRisk} resourceKey="exposureRisk" />
+        </section>
+
+        {state.activeView === 'dashboard' && (
+          <section className="view-grid">
+            <EventPanel
+              event={activeEvent}
+              selectedChoiceId={state.selectedChoiceId}
+              onSelectChoice={(choiceId) => setState((current) => setSelectedChoice(current, choiceId))}
+              onEndTurn={handleEndTurn}
+            />
+            <section className="stack">
+              <section className="panel analysis-panel">
+                <div className="eyebrow">分析面板</div>
+                <h2>本月研判</h2>
+                <ul className="dense-list">
+                  <li>威胁指数越高，理论研究越可能被锁死并转向工程替代。</li>
+                  <li>高威慑能改善终局评价，但会推高暴露与国际摩擦。</li>
+                  <li>公共信任跌穿底线会直接导致失控终局。</li>
+                </ul>
+              </section>
+              <section className="panel loop-panel">
+                <div className="eyebrow">当前回合循环</div>
+                <ol className="dense-list numbered">
+                  <li>观察当前事件与指标波动。</li>
+                  <li>分析情报与研究封锁态势。</li>
+                  <li>选择事件选项与配套行动。</li>
+                  <li>执行回合并结算延迟后果。</li>
+                  <li>在时间线中追踪长期影响。</li>
+                </ol>
+              </section>
+            </section>
+          </section>
+        )}
+
+        {state.activeView === 'council' && (
+          <section className="cards-grid">
+            {characters.map((character) => (
+              <CharacterCard key={character.id} character={character} state={state.characters[character.id]} />
+            ))}
+          </section>
+        )}
+
+        {state.activeView === 'research' && (
+          <section className="view-grid">
+            <section className="cards-grid compact-grid">
+              {researchNodes.map((node) => (
+                <ResearchCard
+                  key={node.id}
+                  node={node}
+                  isActive={state.research.activeId === node.id}
+                  isCompleted={state.research.completed.includes(node.id)}
+                  redirected={researchStatus.redirected.includes(node.id)}
+                  blocked={state.research.blocked.includes(node.id)}
+                  onSelect={(id) => setState((current) => setActiveResearch(current, id))}
+                />
+              ))}
+            </section>
+            <section className="stack">
+              <section className="panel">
+                <div className="eyebrow">研究队列</div>
+                <h2>{state.research.activeId ? researchNodes.find((node) => node.id === state.research.activeId)?.name : '未指定'}</h2>
+                <p>当前进度 {state.research.progress}</p>
+                <p>可选项目 {researchStatus.available.length}</p>
+                <p>转向项目 {researchStatus.redirected.length}</p>
+              </section>
+              <section className="panel">
+                <div className="eyebrow">封锁说明</div>
+                <p>当威胁指数过高时，高阶理论节点会被封锁，并自动暴露对应的工程替代路线。</p>
+              </section>
+            </section>
+          </section>
+        )}
+
+        {state.activeView === 'operations' && (
+          <section className="cards-grid compact-grid">
+            {operations.map((operation) => (
+              <OperationCard
+                key={operation.id}
+                operation={operation}
+                selected={state.selectedOperationId === operation.id}
+                unavailable={!canUseOperation(state, operation.id)}
+                cooldown={state.operationCooldowns[operation.id] ?? 0}
+                onSelect={(id) => setState((current) => setSelectedOperation(current, id))}
+              />
+            ))}
+          </section>
+        )}
+
+        {state.activeView === 'timeline' && <TimelineList entries={state.timeline} />}
+
+        {state.activeView === 'summary' && (
+          <section className="view-grid">
+            <section className="panel ending-panel">
+              <div className="eyebrow">终局</div>
+              <h2>{state.status === 'running' ? '尚未结束' : state.status === 'won' ? '战略完成' : '系统失稳'}</h2>
+              <p>{state.endingSummary || '游戏进行中。终局会根据威慑、信任、暴露与文明保全状况判定。'}</p>
+              <div className="button-row">
+                <button onClick={() => setState((current) => setView(current, 'timeline'))}>查看时间线</button>
+                <button onClick={() => setState(createInitialState(seedInput || 'DFCC-MVP'))}>重新开始</button>
+              </div>
+            </section>
+            <TimelineList entries={state.timeline.slice(0, 12)} />
+          </section>
+        )}
+      </section>
+    </main>
+  );
+}
+
+export default App;
