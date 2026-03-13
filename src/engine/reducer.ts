@@ -12,6 +12,8 @@ import {
 } from './helpers';
 import { pickWeighted } from './rng';
 import type {
+  BriefingSummary,
+  EndingDefinition,
   EventDefinition,
   GameState,
   PendingEffect,
@@ -29,6 +31,118 @@ const getEvent = (id: string) => {
 };
 
 export const getActiveEvent = (state: GameState) => getEvent(state.activeEventId);
+
+export const endingDefinitions: EndingDefinition[] = [
+  {
+    id: 'collapse',
+    title: '指挥链崩塌',
+    status: 'lost',
+    summary: '公众信任崩塌或计划完全暴露，指挥体系失去执行能力。',
+    conditionText: '公众信任降至 0，或暴露风险升至 100。',
+  },
+  {
+    id: 'blackout',
+    title: '漫长断电',
+    status: 'lost',
+    summary: '能源与工业系统跌穿安全线，文明进入被动衰退。',
+    conditionText: '能源或工业产能降至 0。',
+  },
+  {
+    id: 'fractured-hegemony',
+    title: '分裂霸权',
+    status: 'lost',
+    summary: '你撑住了战争机器，却失去了社会共同体，危机转化为长期高压统治。',
+    conditionText: '终局回合时威慑至少 78，但公众信任不高于 30 且暴露风险至少 55。',
+  },
+  {
+    id: 'coiled-victory',
+    title: '盘旋胜利',
+    status: 'won',
+    summary: '你维持了足够可信的威慑，同时让社会接受长期潜伏战略。',
+    conditionText: '终局回合时威慑至少 70、公众信任至少 45、暴露风险不高于 45。',
+  },
+  {
+    id: 'quiet-constellation',
+    title: '静默星群',
+    status: 'won',
+    summary: '帷幕、约束式智能与稳定社会协同运行，人类学会在注视下继续扩张。',
+    conditionText: '终局回合时完成帷幕阵列与约束式指挥智能，公众信任至少 52，暴露风险不高于 32。',
+  },
+  {
+    id: 'embers-preserved',
+    title: '余烬留存',
+    status: 'won',
+    summary: '你没能压倒危机，但为文明保存了延续火种与重启秩序。',
+    conditionText: '终局回合时公众信任至少 55，且完成深时档案。',
+  },
+  {
+    id: 'continuity-accord',
+    title: '连续性协定',
+    status: 'won',
+    summary: '危机治理转化为一套被公众接受的长期协定，文明不是幸存，而是稳态续航。',
+    conditionText: '终局回合时完成深时档案与信任协议，公众信任至少 68，能源与工业产能都至少 40。',
+  },
+  {
+    id: 'silent-drift',
+    title: '静默漂移',
+    status: 'lost',
+    summary: '危机被拖入漫长消耗，既未建立威慑，也未完成转型。',
+    conditionText: '到达终局回合但未满足任何胜利条件。',
+  },
+];
+
+const hasEndingCondition = (state: GameState, endingId: string): boolean => {
+  switch (endingId) {
+    case 'collapse':
+      return state.resources.publicTrust <= 0 || state.resources.exposureRisk >= 100;
+    case 'blackout':
+      return state.resources.energy <= 0 || state.resources.industrialCapacity <= 0;
+    case 'fractured-hegemony':
+      return (
+        state.turn >= state.maxTurns &&
+        state.resources.deterrence >= 78 &&
+        state.resources.publicTrust <= 30 &&
+        state.resources.exposureRisk >= 55
+      );
+    case 'coiled-victory':
+      return (
+        state.turn >= state.maxTurns &&
+        state.resources.deterrence >= 70 &&
+        state.resources.publicTrust >= 45 &&
+        state.resources.exposureRisk <= 45
+      );
+    case 'quiet-constellation':
+      return (
+        state.turn >= state.maxTurns &&
+        state.research.completed.includes('veil-array') &&
+        state.research.completed.includes('bounded-ai-command') &&
+        state.resources.publicTrust >= 52 &&
+        state.resources.exposureRisk <= 32
+      );
+    case 'embers-preserved':
+      return state.turn >= state.maxTurns && state.resources.publicTrust >= 55 && Boolean(state.flags.deepArchives);
+    case 'continuity-accord':
+      return (
+        state.turn >= state.maxTurns &&
+        state.research.completed.includes('deep-time-archives') &&
+        state.research.completed.includes('trust-protocols') &&
+        state.resources.publicTrust >= 68 &&
+        state.resources.energy >= 40 &&
+        state.resources.industrialCapacity >= 40
+      );
+    case 'silent-drift':
+      return (
+        state.turn >= state.maxTurns &&
+        !hasEndingCondition(state, 'fractured-hegemony') &&
+        !hasEndingCondition(state, 'quiet-constellation') &&
+        !hasEndingCondition(state, 'coiled-victory') &&
+        !hasEndingCondition(state, 'continuity-accord') &&
+        !hasEndingCondition(state, 'embers-preserved')
+      );
+    default:
+      return false;
+  }
+};
 
 export const setView = (state: GameState, view: ViewKey): GameState => ({
   ...state,
@@ -176,46 +290,93 @@ const updateCharacterReveals = (state: GameState) => ({
 
 export const getEnding = (state: GameState) => {
   if (state.resources.publicTrust <= 0 || state.resources.exposureRisk >= 100) {
+    const ending = endingDefinitions.find((item) => item.id === 'collapse')!;
     return {
-      status: 'lost' as const,
-      endingId: 'collapse',
-      endingSummary: '公众信任崩塌或计划完全暴露，指挥体系失去执行能力。',
+      status: ending.status,
+      endingId: ending.id,
+      endingSummary: ending.summary,
     };
   }
 
   if (state.resources.energy <= 0 || state.resources.industrialCapacity <= 0) {
+    const ending = endingDefinitions.find((item) => item.id === 'blackout')!;
     return {
-      status: 'lost' as const,
-      endingId: 'blackout',
-      endingSummary: '能源与工业系统跌穿安全线，文明进入被动衰退。',
+      status: ending.status,
+      endingId: ending.id,
+      endingSummary: ending.summary,
     };
   }
 
   if (state.turn >= state.maxTurns) {
     if (
+      state.resources.deterrence >= 78 &&
+      state.resources.publicTrust <= 30 &&
+      state.resources.exposureRisk >= 55
+    ) {
+      const ending = endingDefinitions.find((item) => item.id === 'fractured-hegemony')!;
+      return {
+        status: ending.status,
+        endingId: ending.id,
+        endingSummary: ending.summary,
+      };
+    }
+
+    if (
+      state.research.completed.includes('veil-array') &&
+      state.research.completed.includes('bounded-ai-command') &&
+      state.resources.publicTrust >= 52 &&
+      state.resources.exposureRisk <= 32
+    ) {
+      const ending = endingDefinitions.find((item) => item.id === 'quiet-constellation')!;
+      return {
+        status: ending.status,
+        endingId: ending.id,
+        endingSummary: ending.summary,
+      };
+    }
+
+    if (
       state.resources.deterrence >= 70 &&
       state.resources.publicTrust >= 45 &&
       state.resources.exposureRisk <= 45
     ) {
+      const ending = endingDefinitions.find((item) => item.id === 'coiled-victory')!;
       return {
-        status: 'won' as const,
-        endingId: 'coiled-victory',
-        endingSummary: '你维持了足够可信的威慑，同时让社会接受长期潜伏战略。',
+        status: ending.status,
+        endingId: ending.id,
+        endingSummary: ending.summary,
+      };
+    }
+
+    if (
+      state.research.completed.includes('deep-time-archives') &&
+      state.research.completed.includes('trust-protocols') &&
+      state.resources.publicTrust >= 68 &&
+      state.resources.energy >= 40 &&
+      state.resources.industrialCapacity >= 40
+    ) {
+      const ending = endingDefinitions.find((item) => item.id === 'continuity-accord')!;
+      return {
+        status: ending.status,
+        endingId: ending.id,
+        endingSummary: ending.summary,
       };
     }
 
     if (state.resources.publicTrust >= 55 && state.flags.deepArchives) {
+      const ending = endingDefinitions.find((item) => item.id === 'embers-preserved')!;
       return {
-        status: 'won' as const,
-        endingId: 'embers-preserved',
-        endingSummary: '你没能压倒危机，但为文明保存了延续火种与重启秩序。',
+        status: ending.status,
+        endingId: ending.id,
+        endingSummary: ending.summary,
       };
     }
 
+    const ending = endingDefinitions.find((item) => item.id === 'silent-drift')!;
     return {
-      status: 'lost' as const,
-      endingId: 'silent-drift',
-      endingSummary: '危机被拖入漫长消耗，既未建立威慑，也未完成转型。',
+      status: ending.status,
+      endingId: ending.id,
+      endingSummary: ending.summary,
     };
   }
 
@@ -406,3 +567,55 @@ export const summarizeState = (state: GameState) => {
       state.resources.deterrence >= 70 ? '高威慑' : state.resources.deterrence >= 45 ? '脆弱威慑' : '低威慑',
   };
 };
+
+export const getBriefingSummary = (state: GameState): BriefingSummary => {
+  const currentEvent = getActiveEvent(state);
+  const recentConsequences = state.timeline.slice(0, 3).map((entry) => `${entry.monthLabel} · ${entry.detail}`);
+  const availableOps = operations
+    .filter((operation) => canUseOperation(state, operation.id))
+    .map((operation) => `${operation.name} [${operation.shortcut}]`);
+  const available = availableResearch(state, researchNodes);
+
+  const threatLabel =
+    state.threat >= 70 ? '红色监听窗口' : state.threat >= 50 ? '橙色摩擦窗口' : '蓝色潜伏窗口';
+  const publicMood =
+    state.resources.publicTrust >= 65
+      ? '公众仍愿意跟随危机叙事。'
+      : state.resources.publicTrust >= 40
+        ? '社会接受度脆弱，需要持续解释与交代。'
+        : '社会信任正在滑离控制线。';
+
+  const recommendation =
+    state.resources.exposureRisk >= 55
+      ? '优先压低暴露风险，避免任何会扩大可观测特征的动作。'
+      : state.resources.deterrence < 45
+        ? '威慑仍偏弱，建议在保持隐蔽的前提下补强可验证能力。'
+        : '维持当前节奏，围绕关键研究与公众耐受度做精细调度。';
+
+  const researchFocus =
+    state.research.activeId
+      ? `当前主攻 ${researchNodes.find((node) => node.id === state.research.activeId)?.name ?? '未知项目'}，进度 ${state.research.progress}。`
+      : available[0]
+        ? `建议尽快指定研究：${available[0].name}。`
+        : '研究队列暂时枯竭，需要等待条件变化或完成更多前置。';
+
+  return {
+    headline: `${currentEvent.category}战况简报`,
+    overview: `${currentEvent.title} 已成为本月主导议题，${currentEvent.intel}`,
+    threatLabel,
+    publicMood,
+    recommendation,
+    operationReadiness:
+      availableOps.length > 0 ? `可立即执行：${availableOps.slice(0, 3).join('，')}` : '所有行动都在冷却或资源不足。',
+    researchFocus,
+    recentConsequences:
+      recentConsequences.length > 0 ? recentConsequences : ['尚无已结算后果，当前窗口仍可塑。'],
+  };
+};
+
+export const getEndingProgress = (state: GameState) =>
+  endingDefinitions.map((ending) => ({
+    ...ending,
+    achieved: state.endingId === ending.id,
+    unlocked: hasEndingCondition(state, ending.id),
+  }));

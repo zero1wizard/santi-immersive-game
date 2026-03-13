@@ -14,14 +14,14 @@ export function EventPanel({
   onEndTurn,
 }: EventPanelProps) {
   return (
-    <section className="panel event-panel">
+    <section className="panel event-panel" aria-labelledby={`event-${event.id}`}>
       <div className="panel-header">
         <div>
           <div className="eyebrow">{event.category}</div>
-          <h2>{event.title}</h2>
+          <h2 id={`event-${event.id}`}>{event.title}</h2>
         </div>
         <button className="primary-button" onClick={onEndTurn}>
-          执行本月决策
+          执行本月决策 <kbd>Enter</kbd>
         </button>
       </div>
       <p>{event.description}</p>
@@ -34,10 +34,12 @@ export function EventPanel({
           <button
             key={choice.id}
             className={`choice-card ${selectedChoiceId === choice.id ? 'selected' : ''}`}
+            aria-pressed={selectedChoiceId === choice.id}
             onClick={() => onSelectChoice(choice.id)}
           >
             <strong>{choice.label}</strong>
             <span>{choice.summary}</span>
+            <small>{choice.consequence}</small>
           </button>
         ))}
       </div>

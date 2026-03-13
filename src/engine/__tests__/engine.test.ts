@@ -2,7 +2,7 @@ import { createInitialState } from '../initialState';
 import { availableResearch, matchesConditions } from '../helpers';
 import { events } from '../../data/events';
 import { researchNodes } from '../../data/research';
-import { executeTurn, getEnding, getResearchStatus, selectNextEvent } from '../reducer';
+import { executeTurn, getEnding, getEndingProgress, getResearchStatus, selectNextEvent } from '../reducer';
 import { hashSeed, nextRandom } from '../rng';
 
 describe('engine', () => {
@@ -129,5 +129,72 @@ describe('engine', () => {
 
     expect(win?.status).toBe('won');
     expect(loss?.status).toBe('lost');
+  });
+
+  it('supports new premium ending variants', () => {
+    const constellation = getEnding({
+      ...createInitialState('CONSTELLATION'),
+      turn: 18,
+      resources: {
+        energy: 52,
+        compute: 58,
+        publicTrust: 56,
+        industrialCapacity: 48,
+        deterrence: 68,
+        exposureRisk: 28,
+      },
+      research: {
+        activeId: null,
+        progress: 0,
+        completed: ['veil-array', 'bounded-ai-command'],
+        blocked: [],
+      },
+    });
+    const accord = getEnding({
+      ...createInitialState('ACCORD'),
+      turn: 18,
+      resources: {
+        energy: 46,
+        compute: 54,
+        publicTrust: 72,
+        industrialCapacity: 44,
+        deterrence: 42,
+        exposureRisk: 34,
+      },
+      research: {
+        activeId: null,
+        progress: 0,
+        completed: ['deep-time-archives', 'trust-protocols'],
+        blocked: [],
+      },
+      flags: { deepArchives: true, trustProtocols: true },
+    });
+
+    expect(constellation?.endingId).toBe('quiet-constellation');
+    expect(accord?.endingId).toBe('continuity-accord');
+  });
+
+  it('exposes ending unlock progress for the summary view', () => {
+    const progress = getEndingProgress({
+      ...createInitialState('PROGRESS'),
+      turn: 18,
+      resources: {
+        energy: 50,
+        compute: 52,
+        publicTrust: 57,
+        industrialCapacity: 50,
+        deterrence: 72,
+        exposureRisk: 30,
+      },
+      research: {
+        activeId: null,
+        progress: 0,
+        completed: ['veil-array', 'bounded-ai-command'],
+        blocked: [],
+      },
+    });
+
+    expect(progress.find((ending) => ending.id === 'quiet-constellation')?.unlocked).toBe(true);
+    expect(progress.find((ending) => ending.id === 'continuity-accord')?.unlocked).toBe(false);
   });
 });

@@ -9,6 +9,8 @@ import {
   canUseOperation,
   executeTurn,
   getActiveEvent,
+  getBriefingSummary,
+  getEndingProgress,
   getResearchStatus,
   setActiveResearch,
   setSelectedChoice,
@@ -17,6 +19,7 @@ import {
   summarizeState,
 } from '../engine/reducer';
 import type { GameState, ViewKey } from '../engine/types';
+import { BriefingPanel } from '../ui/components/BriefingPanel';
 import { CharacterCard } from '../ui/components/CharacterCard';
 import { EventPanel } from '../ui/components/EventPanel';
 import { OperationCard } from '../ui/components/OperationCard';
@@ -40,6 +43,8 @@ function App() {
   const activeEvent = useMemo(() => getActiveEvent(state), [state]);
   const researchStatus = useMemo(() => getResearchStatus(state), [state]);
   const summary = useMemo(() => summarizeState(state), [state]);
+  const briefing = useMemo(() => getBriefingSummary(state), [state]);
+  const endingProgress = useMemo(() => getEndingProgress(state), [state]);
 
   useEffect(() => {
     saveState(state);
@@ -58,6 +63,10 @@ function App() {
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) {
+        return;
+      }
       const operation = operations.find((item) => item.shortcut.toLowerCase() === event.key.toLowerCase());
       if (!operation) {
         return;
@@ -74,68 +83,103 @@ function App() {
   }, []);
 
   return (
-    <main className="shell">
-      <aside className="sidebar">
-        <div className="brand-block">
-          <div className="eyebrow">Dark Forest: Crisis Command</div>
-          <h1>黑暗森林危机指挥</h1>
-          <p>观察 → 分析 → 决策 → 执行 → 后果</p>
-        </div>
-        <nav className="tab-list">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              className={state.activeView === tab.id ? 'active' : ''}
-              onClick={() => setState((current) => setView(current, tab.id))}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </nav>
-        <section className="panel sidebar-panel">
-          <div className="eyebrow">运行控制</div>
-          <div className="seed-controls">
-            <input value={seedInput} onChange={(event) => setSeedInput(event.target.value)} />
-            <button onClick={() => setState(createInitialState(seedInput || 'DFCC-MVP'))}>新局</button>
+    <>
+      <a href="#main-content" className="skip-link">
+        跳到主内容
+      </a>
+      <main className="shell">
+        <aside className="sidebar" aria-label="主导航与控制">
+          <div className="brand-block">
+            <div className="eyebrow">Dark Forest: Crisis Command</div>
+            <h1>黑暗森林危机指挥</h1>
+            <p>观察 → 分析 → 决策 → 执行 → 后果</p>
           </div>
-          <div className="button-row">
-            <button onClick={handleSave}>保存 S</button>
-            <button onClick={handleLoad}>载入 L</button>
-            <button
-              onClick={() => {
-                clearState();
-                setState(createInitialState('DFCC-MVP'));
-              }}
-            >
-              重置
-            </button>
-          </div>
-        </section>
-        <section className="panel sidebar-panel">
-          <div className="eyebrow">状态摘要</div>
-          <div className="summary-stack">
-            <span>{summary.month}</span>
-            <strong>{summary.eventTitle}</strong>
-            <span>{summary.deterrenceBand}</span>
-            <span>威胁指数 {state.threat}</span>
-          </div>
-        </section>
-      </aside>
+          <nav className="tab-list" aria-label="主视图">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                className={state.activeView === tab.id ? 'active' : ''}
+                aria-current={state.activeView === tab.id ? 'page' : undefined}
+                onClick={() => setState((current) => setView(current, tab.id))}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+          <section className="panel sidebar-panel">
+            <div className="eyebrow">运行控制</div>
+            <div className="seed-controls">
+              <input
+                aria-label="种子"
+                value={seedInput}
+                onChange={(event) => setSeedInput(event.target.value)}
+              />
+              <button onClick={() => setState(createInitialState(seedInput || 'DFCC-MVP'))}>新局</button>
+            </div>
+            <div className="button-row">
+              <button onClick={handleSave}>
+                保存 <kbd>S</kbd>
+              </button>
+              <button onClick={handleLoad}>
+                载入 <kbd>L</kbd>
+              </button>
+              <button
+                onClick={() => {
+                  clearState();
+                  setState(createInitialState('DFCC-MVP'));
+                }}
+              >
+                重置
+              </button>
+            </div>
+          </section>
+          <section className="panel sidebar-panel">
+            <div className="eyebrow">状态摘要</div>
+            <div className="summary-stack">
+              <span>{summary.month}</span>
+              <strong>{summary.eventTitle}</strong>
+              <span>{summary.deterrenceBand}</span>
+              <span>威胁指数 {state.threat}</span>
+            </div>
+          </section>
+          <section className="panel sidebar-panel hotkey-panel">
+            <div className="eyebrow">快捷键</div>
+            <ul className="dense-list hotkey-list">
+              <li>
+                <span>视图切换</span>
+                <span><kbd>1</kbd>-<kbd>6</kbd></span>
+              </li>
+              <li>
+                <span>结束回合</span>
+                <span><kbd>Enter</kbd></span>
+              </li>
+              <li>
+                <span>保存 / 载入</span>
+                <span><kbd>S</kbd> / <kbd>L</kbd></span>
+              </li>
+              <li>
+                <span>行动面板</span>
+                <span><kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>T</kbd> <kbd>Y</kbd></span>
+              </li>
+            </ul>
+          </section>
+        </aside>
 
-      <section className="content">
-        <header className="topbar">
-          <div>
-            <div className="eyebrow">月度总览</div>
-            <h2>
-              第 {state.turn}/{state.maxTurns} 回合 · {summary.month}
-            </h2>
-          </div>
-          <div className="button-row">
-            <button onClick={handleEndTurn} className="primary-button">
-              结束回合 Enter
-            </button>
-          </div>
-        </header>
+        <section className="content" id="main-content">
+          <header className="topbar" aria-live="polite">
+            <div>
+              <div className="eyebrow">月度总览</div>
+              <h2>
+                第 {state.turn}/{state.maxTurns} 回合 · {summary.month}
+              </h2>
+              <p className="muted-line">{briefing.threatLabel} · {briefing.publicMood}</p>
+            </div>
+            <div className="button-row">
+              <button onClick={handleEndTurn} className="primary-button">
+                结束回合 <kbd>Enter</kbd>
+              </button>
+            </div>
+          </header>
 
         <section className="stats-grid">
           <StatCard label="能源" value={state.resources.energy} resourceKey="energy" />
@@ -148,12 +192,15 @@ function App() {
 
         {state.activeView === 'dashboard' && (
           <section className="view-grid">
-            <EventPanel
-              event={activeEvent}
-              selectedChoiceId={state.selectedChoiceId}
-              onSelectChoice={(choiceId) => setState((current) => setSelectedChoice(current, choiceId))}
-              onEndTurn={handleEndTurn}
-            />
+            <section className="stack">
+              <BriefingPanel briefing={briefing} />
+              <EventPanel
+                event={activeEvent}
+                selectedChoiceId={state.selectedChoiceId}
+                onSelectChoice={(choiceId) => setState((current) => setSelectedChoice(current, choiceId))}
+                onEndTurn={handleEndTurn}
+              />
+            </section>
             <section className="stack">
               <section className="panel analysis-panel">
                 <div className="eyebrow">分析面板</div>
@@ -173,6 +220,13 @@ function App() {
                   <li>执行回合并结算延迟后果。</li>
                   <li>在时间线中追踪长期影响。</li>
                 </ol>
+              </section>
+              <section className="panel">
+                <div className="eyebrow">指挥提示</div>
+                <h2>本月优先级</h2>
+                <p>{briefing.recommendation}</p>
+                <p>{briefing.operationReadiness}</p>
+                <p>{briefing.researchFocus}</p>
               </section>
             </section>
           </section>
@@ -240,6 +294,26 @@ function App() {
               <div className="eyebrow">终局</div>
               <h2>{state.status === 'running' ? '尚未结束' : state.status === 'won' ? '战略完成' : '系统失稳'}</h2>
               <p>{state.endingSummary || '游戏进行中。终局会根据威慑、信任、暴露与文明保全状况判定。'}</p>
+              <div className="ending-status-grid" aria-label="终局解锁状态">
+                {endingProgress.map((ending) => (
+                  <article
+                    key={ending.id}
+                    className={`ending-condition ${ending.achieved ? 'achieved' : ending.unlocked ? 'unlocked' : ''}`}
+                  >
+                    <div className="panel-header compact">
+                      <div>
+                        <h3>{ending.title}</h3>
+                        <p className="muted-line">{ending.status === 'won' ? '胜利变体' : '失败变体'}</p>
+                      </div>
+                      <span className="ending-badge">
+                        {ending.achieved ? '已达成' : ending.unlocked ? '条件满足' : '未满足'}
+                      </span>
+                    </div>
+                    <p>{ending.summary}</p>
+                    <p className="muted-line">条件: {ending.conditionText}</p>
+                  </article>
+                ))}
+              </div>
               <div className="button-row">
                 <button onClick={() => setState((current) => setView(current, 'timeline'))}>查看时间线</button>
                 <button onClick={() => setState(createInitialState(seedInput || 'DFCC-MVP'))}>重新开始</button>
@@ -248,8 +322,9 @@ function App() {
             <TimelineList entries={state.timeline.slice(0, 12)} />
           </section>
         )}
-      </section>
-    </main>
+        </section>
+      </main>
+    </>
   );
 }
 
