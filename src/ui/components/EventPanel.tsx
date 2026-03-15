@@ -1,8 +1,9 @@
-import type { EventDefinition } from '../../engine/types';
+import type { AdvisorRecommendation, EventDefinition } from '../../engine/types';
 
 interface EventPanelProps {
   event: EventDefinition;
   selectedChoiceId: string;
+  advisor: AdvisorRecommendation;
   onSelectChoice: (choiceId: string) => void;
   onEndTurn: () => void;
 }
@@ -10,6 +11,7 @@ interface EventPanelProps {
 export function EventPanel({
   event,
   selectedChoiceId,
+  advisor,
   onSelectChoice,
   onEndTurn,
 }: EventPanelProps) {
@@ -28,6 +30,11 @@ export function EventPanel({
       <div className="intel-box">
         <span>情报摘要</span>
         <p>{event.intel}</p>
+      </div>
+      <div className="intel-box advisor-box">
+        <span>顾问建议</span>
+        <p>建议选择: {advisor.label}</p>
+        <p>{advisor.rationale}</p>
       </div>
       <div className="choice-list">
         {event.choices.map((choice) => (

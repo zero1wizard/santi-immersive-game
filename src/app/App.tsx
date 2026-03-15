@@ -2,13 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { characters } from '../data/characters';
 import { operations } from '../data/operations';
 import { researchNodes } from '../data/research';
+import { deriveDecisionMap, type ConsequenceFilter } from '../engine/decisionMap';
 import { clearState, loadState, saveState } from './storage';
+import { useAudioFeedback } from './useAudioFeedback';
 import { useGameHotkeys } from './useGameHotkeys';
 import { createInitialState } from '../engine/initialState';
 import {
   canUseOperation,
   executeTurn,
   getActiveEvent,
+  getAdvisorRecommendation,
   getBriefingSummary,
   getEndingProgress,
   getResearchStatus,
@@ -21,6 +24,7 @@ import {
 import type { GameState, ViewKey } from '../engine/types';
 import { BriefingPanel } from '../ui/components/BriefingPanel';
 import { CharacterCard } from '../ui/components/CharacterCard';
+import { DecisionMapPanel } from '../ui/components/DecisionMapPanel';
 import { EventPanel } from '../ui/components/EventPanel';
 import { OperationCard } from '../ui/components/OperationCard';
 import { ResearchCard } from '../ui/components/ResearchCard';
@@ -34,25 +38,42 @@ const tabs: Array<{ id: ViewKey; label: string }> = [
   { id: 'research', label: '3 研究' },
   { id: 'operations', label: '4 行动' },
   { id: 'timeline', label: '5 时间线' },
-  { id: 'summary', label: '6 终局' },
+  { id: 'decisionMap', label: '6 决策图谱' },
+  { id: 'summary', label: '7 终局' },
 ];
 
 function App() {
   const [state, setState] = useState<GameState>(() => loadState());
   const [seedInput, setSeedInput] = useState(String(loadState().seed));
+  const [decisionFilter, setDecisionFilter] = useState<ConsequenceFilter>('all');
   const activeEvent = useMemo(() => getActiveEvent(state), [state]);
   const researchStatus = useMemo(() => getResearchStatus(state), [state]);
   const summary = useMemo(() => summarizeState(state), [state]);
   const briefing = useMemo(() => getBriefingSummary(state), [state]);
   const endingProgress = useMemo(() => getEndingProgress(state), [state]);
+  const advisor = useMemo(() => getAdvisorRecommendation(state), [state]);
+  const decisionMapEntries = useMemo(
+    () => deriveDecisionMap(state.decisionHistory, decisionFilter, 12),
+    [decisionFilter, state.decisionHistory],
+  );
+  const audio = useAudioFeedback();
 
   useEffect(() => {
     saveState(state);
   }, [state]);
 
-  const handleSave = () => saveState(state);
-  const handleLoad = () => setState(loadState());
-  const handleEndTurn = () => setState((current) => executeTurn(current).state);
+  const handleSave = () => {
+    audio.playUiClick();
+    saveState(state);
+  };
+  const handleLoad = () => {
+    audio.playUiClick();
+    setState(loadState());
+  };
+  const handleEndTurn = () => {
+    audio.playTurnResolve();
+    setState((current) => executeTurn(current).state);
+  };
 
   useGameHotkeys({
     onViewChange: (view) => setState((current) => setView(current, view)),
@@ -100,7 +121,10 @@ function App() {
                 key={tab.id}
                 className={state.activeView === tab.id ? 'active' : ''}
                 aria-current={state.activeView === tab.id ? 'page' : undefined}
-                onClick={() => setState((current) => setView(current, tab.id))}
+                onClick={() => {
+                  audio.playUiClick();
+                  setState((current) => setView(current, tab.id));
+                }}
               >
                 {tab.label}
               </button>
@@ -114,7 +138,10 @@ function App() {
                 value={seedInput}
                 onChange={(event) => setSeedInput(event.target.value)}
               />
-              <button onClick={() => setState(createInitialState(seedInput || 'DFCC-MVP'))}>新局</button>
+              <button onClick={() => {
+                audio.playUiClick();
+                setState(createInitialState(seedInput || 'DFCC-MVP'));
+              }}>新局</button>
             </div>
             <div className="button-row">
               <button onClick={handleSave}>
@@ -125,12 +152,21 @@ function App() {
               </button>
               <button
                 onClick={() => {
+                  audio.playUiClick();
                   clearState();
                   setState(createInitialState('DFCC-MVP'));
                 }}
               >
                 重置
               </button>
+            </div>
+            <div className="audio-toggle-row">
+              <button onClick={audio.toggleMuted}>
+                {audio.muted ? '取消静音' : '静音音效'}
+              </button>
+              <span className="muted-line">
+                {audio.prefersReducedMotion ? '检测到减少动态偏好，音效默认停用。' : 'UI 点击与回合结算使用占位音效。'}
+              </span>
             </div>
           </section>
           <section className="panel sidebar-panel">
@@ -147,7 +183,7 @@ function App() {
             <ul className="dense-list hotkey-list">
               <li>
                 <span>视图切换</span>
-                <span><kbd>1</kbd>-<kbd>6</kbd></span>
+                <span><kbd>1</kbd>-<kbd>7</kbd></span>
               </li>
               <li>
                 <span>结束回合</span>
@@ -197,7 +233,11 @@ function App() {
               <EventPanel
                 event={activeEvent}
                 selectedChoiceId={state.selectedChoiceId}
-                onSelectChoice={(choiceId) => setState((current) => setSelectedChoice(current, choiceId))}
+                advisor={advisor}
+                onSelectChoice={(choiceId) => {
+                  audio.playUiClick();
+                  setState((current) => setSelectedChoice(current, choiceId));
+                }}
                 onEndTurn={handleEndTurn}
               />
             </section>
@@ -251,7 +291,10 @@ function App() {
                   isCompleted={state.research.completed.includes(node.id)}
                   redirected={researchStatus.redirected.includes(node.id)}
                   blocked={state.research.blocked.includes(node.id)}
-                  onSelect={(id) => setState((current) => setActiveResearch(current, id))}
+                  onSelect={(id) => {
+                    audio.playUiClick();
+                    setState((current) => setActiveResearch(current, id));
+                  }}
                 />
               ))}
             </section>
@@ -280,13 +323,27 @@ function App() {
                 selected={state.selectedOperationId === operation.id}
                 unavailable={!canUseOperation(state, operation.id)}
                 cooldown={state.operationCooldowns[operation.id] ?? 0}
-                onSelect={(id) => setState((current) => setSelectedOperation(current, id))}
+                onSelect={(id) => {
+                  audio.playUiClick();
+                  setState((current) => setSelectedOperation(current, id));
+                }}
               />
             ))}
           </section>
         )}
 
         {state.activeView === 'timeline' && <TimelineList entries={state.timeline} />}
+
+        {state.activeView === 'decisionMap' && (
+          <DecisionMapPanel
+            entries={decisionMapEntries}
+            filter={decisionFilter}
+            onFilterChange={(filter) => {
+              audio.playUiClick();
+              setDecisionFilter(filter);
+            }}
+          />
+        )}
 
         {state.activeView === 'summary' && (
           <section className="view-grid">
@@ -315,8 +372,18 @@ function App() {
                 ))}
               </div>
               <div className="button-row">
-                <button onClick={() => setState((current) => setView(current, 'timeline'))}>查看时间线</button>
-                <button onClick={() => setState(createInitialState(seedInput || 'DFCC-MVP'))}>重新开始</button>
+                <button onClick={() => {
+                  audio.playUiClick();
+                  setState((current) => setView(current, 'timeline'));
+                }}>查看时间线</button>
+                <button onClick={() => {
+                  audio.playUiClick();
+                  setState((current) => setView(current, 'decisionMap'));
+                }}>查看决策图谱</button>
+                <button onClick={() => {
+                  audio.playUiClick();
+                  setState(createInitialState(seedInput || 'DFCC-MVP'));
+                }}>重新开始</button>
               </div>
             </section>
             <TimelineList entries={state.timeline.slice(0, 12)} />

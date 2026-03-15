@@ -14,7 +14,8 @@ const viewMap: Record<string, ViewKey> = {
   '3': 'research',
   '4': 'operations',
   '5': 'timeline',
-  '6': 'summary',
+  '6': 'decisionMap',
+  '7': 'summary',
 };
 
 export const useGameHotkeys = ({

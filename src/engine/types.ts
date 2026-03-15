@@ -12,6 +12,7 @@ export type ViewKey =
   | 'research'
   | 'operations'
   | 'timeline'
+  | 'decisionMap'
   | 'summary';
 
 export type Status = 'running' | 'won' | 'lost';
@@ -132,6 +133,24 @@ export interface TimelineEntry {
   tone: 'neutral' | 'good' | 'bad';
 }
 
+export interface DecisionRecord {
+  turn: number;
+  monthLabel: string;
+  eventId: string;
+  eventTitle: string;
+  choiceId: string;
+  choiceLabel: string;
+  summary: string;
+  tone: TimelineEntry['tone'];
+  consequenceTags: string[];
+}
+
+export interface AdvisorRecommendation {
+  choiceId: string;
+  label: string;
+  rationale: string;
+}
+
 export interface BriefingSummary {
   headline: string;
   overview: string;
@@ -188,6 +207,7 @@ export interface GameState {
   characters: Record<string, CharacterState>;
   flags: GameFlags;
   timeline: TimelineEntry[];
+  decisionHistory: DecisionRecord[];
   pendingEffects: PendingEffect[];
   lastEventIds: string[];
 }

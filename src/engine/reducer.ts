@@ -2,6 +2,7 @@ import { characters } from '../data/characters';
 import { events } from '../data/events';
 import { operations } from '../data/operations';
 import { researchNodes } from '../data/research';
+import { balanceConfig, getGamePhase, getMonthlyDriftForState } from './balance';
 import {
   applyResourceDelta,
   availableResearch,
@@ -13,6 +14,8 @@ import {
 import { pickWeighted } from './rng';
 import type {
   BriefingSummary,
+  AdvisorRecommendation,
+  DecisionRecord,
   EndingDefinition,
   EventDefinition,
   GameState,
@@ -29,6 +32,69 @@ const getEvent = (id: string) => {
   }
   return event;
 };
+
+const getChoiceTone = (choice: EventDefinition['choices'][number]): TimelineEntry['tone'] => {
+  const score =
+    (choice.outcome.resources?.publicTrust ?? 0) +
+    (choice.outcome.resources?.energy ?? 0) +
+    (choice.outcome.resources?.industrialCapacity ?? 0) +
+    (choice.outcome.resources?.compute ?? 0) +
+    (choice.outcome.resources?.deterrence ?? 0) -
+    (choice.outcome.resources?.exposureRisk ?? 0) -
+    (choice.outcome.threatDelta ?? 0) * 2;
+
+  if (score >= 3) {
+    return 'good';
+  }
+  if (score <= -3) {
+    return 'bad';
+  }
+  return 'neutral';
+};
+
+const getConsequenceTags = (choice: EventDefinition['choices'][number]) => {
+  const tags: string[] = [];
+  const resources = choice.outcome.resources ?? {};
+
+  const resourceLabels: Array<[keyof typeof resources, string]> = [
+    ['energy', '能源'],
+    ['compute', '算力'],
+    ['publicTrust', '信任'],
+    ['industrialCapacity', '产能'],
+    ['deterrence', '威慑'],
+    ['exposureRisk', '暴露'],
+  ];
+
+  resourceLabels.forEach(([key, label]) => {
+    const value = resources[key];
+    if (!value) {
+      return;
+    }
+    tags.push(`${label}${value > 0 ? '+' : ''}${value}`);
+  });
+
+  if (choice.outcome.threatDelta) {
+    tags.push(`威胁${choice.outcome.threatDelta > 0 ? '+' : ''}${choice.outcome.threatDelta}`);
+  }
+
+  return tags.length > 0 ? tags : ['影响待观察'];
+};
+
+const createDecisionRecord = (
+  state: Pick<GameState, 'turn' | 'year' | 'month'>,
+  event: EventDefinition,
+  choice: EventDefinition['choices'][number],
+): DecisionRecord => ({
+  turn: state.turn,
+  monthLabel: monthLabel(state.year, state.month),
+  eventId: event.id,
+  eventTitle: event.title,
+  choiceId: choice.id,
+  choiceLabel: choice.label,
+  summary: choice.consequence,
+  tone: getChoiceTone(choice),
+  consequenceTags: getConsequenceTags(choice),
+});
 
 export const getActiveEvent = (state: GameState) => getEvent(state.activeEventId);
 
@@ -59,28 +125,28 @@ export const endingDefinitions: EndingDefinition[] = [
     title: '盘旋胜利',
     status: 'won',
     summary: '你维持了足够可信的威慑，同时让社会接受长期潜伏战略。',
-    conditionText: '终局回合时威慑至少 70、公众信任至少 45、暴露风险不高于 45。',
+    conditionText: '终局回合时威慑至少 68、公众信任至少 46、暴露风险不高于 48。',
   },
   {
     id: 'quiet-constellation',
     title: '静默星群',
     status: 'won',
     summary: '帷幕、约束式智能与稳定社会协同运行，人类学会在注视下继续扩张。',
-    conditionText: '终局回合时完成帷幕阵列与约束式指挥智能，公众信任至少 52，暴露风险不高于 32。',
+    conditionText: '终局回合时完成帷幕阵列与约束式指挥智能，公众信任至少 50，暴露风险不高于 35。',
   },
   {
     id: 'embers-preserved',
     title: '余烬留存',
     status: 'won',
     summary: '你没能压倒危机，但为文明保存了延续火种与重启秩序。',
-    conditionText: '终局回合时公众信任至少 55，且完成深时档案。',
+    conditionText: '终局回合时公众信任至少 53，且完成深时档案。',
   },
   {
     id: 'continuity-accord',
     title: '连续性协定',
     status: 'won',
     summary: '危机治理转化为一套被公众接受的长期协定，文明不是幸存，而是稳态续航。',
-    conditionText: '终局回合时完成深时档案与信任协议，公众信任至少 68，能源与工业产能都至少 40。',
+    conditionText: '终局回合时完成深时档案与信任协议，公众信任至少 66，能源与工业产能都至少 38。',
   },
   {
     id: 'silent-drift',
@@ -100,35 +166,39 @@ const hasEndingCondition = (state: GameState, endingId: string): boolean => {
     case 'fractured-hegemony':
       return (
         state.turn >= state.maxTurns &&
-        state.resources.deterrence >= 78 &&
-        state.resources.publicTrust <= 30 &&
-        state.resources.exposureRisk >= 55
+        state.resources.deterrence >= balanceConfig.endingThresholds.fracturedHegemony.deterrence &&
+        state.resources.publicTrust <= balanceConfig.endingThresholds.fracturedHegemony.publicTrustMax &&
+        state.resources.exposureRisk >= balanceConfig.endingThresholds.fracturedHegemony.exposureRisk
       );
     case 'coiled-victory':
       return (
         state.turn >= state.maxTurns &&
-        state.resources.deterrence >= 70 &&
-        state.resources.publicTrust >= 45 &&
-        state.resources.exposureRisk <= 45
+        state.resources.deterrence >= balanceConfig.endingThresholds.coiledVictory.deterrence &&
+        state.resources.publicTrust >= balanceConfig.endingThresholds.coiledVictory.publicTrust &&
+        state.resources.exposureRisk <= balanceConfig.endingThresholds.coiledVictory.exposureRiskMax
       );
     case 'quiet-constellation':
       return (
         state.turn >= state.maxTurns &&
         state.research.completed.includes('veil-array') &&
         state.research.completed.includes('bounded-ai-command') &&
-        state.resources.publicTrust >= 52 &&
-        state.resources.exposureRisk <= 32
+        state.resources.publicTrust >= balanceConfig.endingThresholds.quietConstellation.publicTrust &&
+        state.resources.exposureRisk <= balanceConfig.endingThresholds.quietConstellation.exposureRiskMax
       );
     case 'embers-preserved':
-      return state.turn >= state.maxTurns && state.resources.publicTrust >= 55 && Boolean(state.flags.deepArchives);
+      return (
+        state.turn >= state.maxTurns &&
+        state.resources.publicTrust >= balanceConfig.endingThresholds.embersPreserved.publicTrust &&
+        Boolean(state.flags.deepArchives)
+      );
     case 'continuity-accord':
       return (
         state.turn >= state.maxTurns &&
         state.research.completed.includes('deep-time-archives') &&
         state.research.completed.includes('trust-protocols') &&
-        state.resources.publicTrust >= 68 &&
-        state.resources.energy >= 40 &&
-        state.resources.industrialCapacity >= 40
+        state.resources.publicTrust >= balanceConfig.endingThresholds.continuityAccord.publicTrust &&
+        state.resources.energy >= balanceConfig.endingThresholds.continuityAccord.energy &&
+        state.resources.industrialCapacity >= balanceConfig.endingThresholds.continuityAccord.industrialCapacity
       );
     case 'silent-drift':
       return (
@@ -231,7 +301,9 @@ const applyResearchProgress = (state: GameState, logs: TimelineEntry[]) => {
     };
   }
 
-  const progressGain = Math.max(2, Math.floor(state.resources.compute / 12));
+  const phase = getGamePhase(state.turn, state.maxTurns);
+  const progressConfig = balanceConfig.researchProgressByPhase[phase];
+  const progressGain = Math.max(progressConfig.base, Math.floor(state.resources.compute / progressConfig.computeDivisor));
   const nextProgress = state.research.progress + progressGain;
   if (nextProgress < node.cost) {
     return {
@@ -309,9 +381,9 @@ export const getEnding = (state: GameState) => {
 
   if (state.turn >= state.maxTurns) {
     if (
-      state.resources.deterrence >= 78 &&
-      state.resources.publicTrust <= 30 &&
-      state.resources.exposureRisk >= 55
+      state.resources.deterrence >= balanceConfig.endingThresholds.fracturedHegemony.deterrence &&
+      state.resources.publicTrust <= balanceConfig.endingThresholds.fracturedHegemony.publicTrustMax &&
+      state.resources.exposureRisk >= balanceConfig.endingThresholds.fracturedHegemony.exposureRisk
     ) {
       const ending = endingDefinitions.find((item) => item.id === 'fractured-hegemony')!;
       return {
@@ -324,8 +396,8 @@ export const getEnding = (state: GameState) => {
     if (
       state.research.completed.includes('veil-array') &&
       state.research.completed.includes('bounded-ai-command') &&
-      state.resources.publicTrust >= 52 &&
-      state.resources.exposureRisk <= 32
+      state.resources.publicTrust >= balanceConfig.endingThresholds.quietConstellation.publicTrust &&
+      state.resources.exposureRisk <= balanceConfig.endingThresholds.quietConstellation.exposureRiskMax
     ) {
       const ending = endingDefinitions.find((item) => item.id === 'quiet-constellation')!;
       return {
@@ -336,9 +408,9 @@ export const getEnding = (state: GameState) => {
     }
 
     if (
-      state.resources.deterrence >= 70 &&
-      state.resources.publicTrust >= 45 &&
-      state.resources.exposureRisk <= 45
+      state.resources.deterrence >= balanceConfig.endingThresholds.coiledVictory.deterrence &&
+      state.resources.publicTrust >= balanceConfig.endingThresholds.coiledVictory.publicTrust &&
+      state.resources.exposureRisk <= balanceConfig.endingThresholds.coiledVictory.exposureRiskMax
     ) {
       const ending = endingDefinitions.find((item) => item.id === 'coiled-victory')!;
       return {
@@ -351,9 +423,9 @@ export const getEnding = (state: GameState) => {
     if (
       state.research.completed.includes('deep-time-archives') &&
       state.research.completed.includes('trust-protocols') &&
-      state.resources.publicTrust >= 68 &&
-      state.resources.energy >= 40 &&
-      state.resources.industrialCapacity >= 40
+      state.resources.publicTrust >= balanceConfig.endingThresholds.continuityAccord.publicTrust &&
+      state.resources.energy >= balanceConfig.endingThresholds.continuityAccord.energy &&
+      state.resources.industrialCapacity >= balanceConfig.endingThresholds.continuityAccord.industrialCapacity
     ) {
       const ending = endingDefinitions.find((item) => item.id === 'continuity-accord')!;
       return {
@@ -363,7 +435,7 @@ export const getEnding = (state: GameState) => {
       };
     }
 
-    if (state.resources.publicTrust >= 55 && state.flags.deepArchives) {
+    if (state.resources.publicTrust >= balanceConfig.endingThresholds.embersPreserved.publicTrust && state.flags.deepArchives) {
       const ending = endingDefinitions.find((item) => item.id === 'embers-preserved')!;
       return {
         status: ending.status,
@@ -384,14 +456,7 @@ export const getEnding = (state: GameState) => {
 };
 
 const applyMonthlyDrift = (state: GameState) => {
-  const drift = {
-    energy: -2,
-    compute: -1,
-    publicTrust: state.threat >= 60 ? -3 : -1,
-    industrialCapacity: -1,
-    deterrence: 0,
-    exposureRisk: state.threat >= 55 ? 1 : 0,
-  };
+  const drift = getMonthlyDriftForState(state);
 
   let resources = applyResourceDelta(state.resources, drift);
   if (state.flags.trustProtocols) {
@@ -420,6 +485,8 @@ export const executeTurn = (state: GameState): TurnResult => {
   const currentEvent = getActiveEvent(state);
   const selectedChoice =
     currentEvent.choices.find((choice) => choice.id === state.selectedChoiceId) ?? currentEvent.choices[0];
+  const decisionRecord = createDecisionRecord(state, currentEvent, selectedChoice);
+  const choiceTone = getChoiceTone(selectedChoice);
 
   let nextState: GameState = {
     ...state,
@@ -429,7 +496,7 @@ export const executeTurn = (state: GameState): TurnResult => {
     operationCooldowns: decrementCooldowns(state.operationCooldowns),
   };
 
-  logs.push(logEntry(state, currentEvent.title, selectedChoice.outcome.log, selectedChoice.outcome.threatDelta && selectedChoice.outcome.threatDelta > 0 ? 'bad' : 'neutral'));
+  logs.push(logEntry(state, currentEvent.title, selectedChoice.outcome.log, choiceTone));
 
   let resources = applyResourceDelta(nextState.resources, selectedChoice.outcome.resources);
   let threat = clamp(nextState.threat + (selectedChoice.outcome.threatDelta ?? 0), 0, 100);
@@ -468,6 +535,7 @@ export const executeTurn = (state: GameState): TurnResult => {
     threat,
     flags,
     research: researchState,
+    decisionHistory: [decisionRecord, ...nextState.decisionHistory].slice(0, 24),
     pendingEffects,
     selectedOperationId: null,
   };
@@ -536,7 +604,16 @@ export const executeTurn = (state: GameState): TurnResult => {
 
 export const serializeState = (state: GameState) => JSON.stringify(state);
 
-export const deserializeState = (input: string) => JSON.parse(input) as GameState;
+export const deserializeState = (input: string) => {
+  const parsed = JSON.parse(input) as Partial<GameState>;
+  return {
+    ...parsed,
+    timeline: parsed.timeline ?? [],
+    decisionHistory: parsed.decisionHistory ?? [],
+    pendingEffects: parsed.pendingEffects ?? [],
+    lastEventIds: parsed.lastEventIds ?? [],
+  } as GameState;
+};
 
 export const getResearchStatus = (state: GameState) => {
   const available = availableResearch(state, researchNodes);
@@ -610,6 +687,42 @@ export const getBriefingSummary = (state: GameState): BriefingSummary => {
     researchFocus,
     recentConsequences:
       recentConsequences.length > 0 ? recentConsequences : ['尚无已结算后果，当前窗口仍可塑。'],
+  };
+};
+
+export const getAdvisorRecommendation = (state: GameState): AdvisorRecommendation => {
+  const currentEvent = getActiveEvent(state);
+  const choiceMap = Object.fromEntries(currentEvent.choices.map((choice) => [choice.id, choice])) as Record<string, EventDefinition['choices'][number]>;
+
+  if (state.resources.publicTrust <= 36 && choiceMap.stabilize) {
+    return {
+      choiceId: 'stabilize',
+      label: choiceMap.stabilize.label,
+      rationale: '公众信任已逼近失控线，优先选择低摩擦方案稳住舆情与制度缓冲。',
+    };
+  }
+
+  if ((state.resources.exposureRisk >= 48 || state.threat >= 65) && choiceMap.suppress) {
+    return {
+      choiceId: 'suppress',
+      label: choiceMap.suppress.label,
+      rationale: '可观测特征已经偏亮，先压低暴露与威胁，避免后续连锁损失扩大。',
+    };
+  }
+
+  if (state.resources.deterrence <= 42 && state.resources.publicTrust >= 46 && choiceMap.exploit) {
+    return {
+      choiceId: 'exploit',
+      label: choiceMap.exploit.label,
+      rationale: '威慑仍偏弱且社会缓冲尚可，当前窗口适合换取中期能力增量。',
+    };
+  }
+
+  const defaultChoice = currentEvent.choices[0];
+  return {
+    choiceId: defaultChoice.id,
+    label: defaultChoice.label,
+    rationale: '当前局势没有明显单点危机，维持稳健节奏并保留后续调整空间。',
   };
 };
 
