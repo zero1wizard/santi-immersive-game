@@ -1,3 +1,5 @@
+import { balanceConfig, getMonthlyDriftForState } from '../balance';
+import { deriveDecisionMap } from '../decisionMap';
 import { createInitialState } from '../initialState';
 import { availableResearch, matchesConditions } from '../helpers';
 import { events } from '../../data/events';
@@ -53,8 +55,10 @@ describe('engine', () => {
     };
     state = executeTurn(state).state;
     const trustAfterFirstTurn = state.resources.publicTrust;
+    const pendingCount = state.pendingEffects.length;
     state = executeTurn(state).state;
-    expect(state.resources.publicTrust).toBeLessThan(trustAfterFirstTurn);
+    expect(state.resources.publicTrust).toBeLessThanOrEqual(trustAfterFirstTurn);
+    expect(state.pendingEffects.length).toBeLessThan(pendingCount);
     expect(state.timeline.some((entry) => entry.title === '延迟后果')).toBe(true);
   });
 
@@ -99,6 +103,31 @@ describe('engine', () => {
     };
     const next = selectNextEvent(state);
     expect(['e01', 'e02', 'e03']).not.toContain(next.activeEventId);
+  });
+
+  it('uses centralized balance drift to soften early runaway losses', () => {
+    const drift = getMonthlyDriftForState({
+      turn: 3,
+      maxTurns: 18,
+      threat: 46,
+      resources: {
+        energy: 22,
+        compute: 50,
+        publicTrust: 33,
+        industrialCapacity: 24,
+        deterrence: 30,
+        exposureRisk: 18,
+      },
+    });
+
+    expect(drift.energy).toBe(0);
+    expect(drift.publicTrust).toBe(1);
+    expect(drift.industrialCapacity).toBe(1);
+  });
+
+  it('exposes v0.3 ending thresholds from balance config', () => {
+    expect(balanceConfig.endingThresholds.coiledVictory.deterrence).toBe(68);
+    expect(balanceConfig.endingThresholds.quietConstellation.exposureRiskMax).toBe(35);
   });
 
   it('ending logic detects victory and failure', () => {
@@ -196,5 +225,37 @@ describe('engine', () => {
 
     expect(progress.find((ending) => ending.id === 'quiet-constellation')?.unlocked).toBe(true);
     expect(progress.find((ending) => ending.id === 'continuity-accord')?.unlocked).toBe(false);
+  });
+
+  it('derives decision map entries and filters by consequence tone', () => {
+    const state = createInitialState('MAP');
+    const history = [
+      {
+        turn: state.turn,
+        monthLabel: '2087-03',
+        eventId: 'e01',
+        eventTitle: '轨道噪声激增',
+        choiceId: 'stabilize',
+        choiceLabel: '稳态处理',
+        summary: '稳住了监听窗口。',
+        tone: 'good' as const,
+        consequenceTags: ['信任+2', '威胁-2'],
+      },
+      {
+        turn: state.turn + 1,
+        monthLabel: '2087-04',
+        eventId: 'e02',
+        eventTitle: '深空回波断裂',
+        choiceId: 'exploit',
+        choiceLabel: '主动利用',
+        summary: '换取了更高威慑。',
+        tone: 'bad' as const,
+        consequenceTags: ['威慑+2', '暴露+3'],
+      },
+    ];
+
+    expect(deriveDecisionMap(history, 'all', 10)).toHaveLength(2);
+    expect(deriveDecisionMap(history, 'good', 10)[0]?.choiceLabel).toBe('稳态处理');
+    expect(deriveDecisionMap(history, 'bad', 10)[0]?.consequenceTags).toContain('暴露+3');
   });
 });

@@ -41,6 +41,7 @@ export const createInitialState = (seedText: string): GameState => {
     characters: initialCharacters,
     flags: {},
     timeline: [],
+    decisionHistory: [],
     pendingEffects: [],
     lastEventIds: [],
   }, event.conditions));
@@ -79,6 +80,7 @@ export const createInitialState = (seedText: string): GameState => {
     characters: initialCharacters,
     flags: {},
     timeline: [],
+    decisionHistory: [],
     pendingEffects: [],
     lastEventIds: [opening.item.id],
   };
