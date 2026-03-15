@@ -109,6 +109,7 @@ export interface EventChoice {
   id: string;
   label: string;
   summary: string;
+  consequence: string;
   outcome: ChoiceOutcome;
 }
 
@@ -129,6 +130,25 @@ export interface TimelineEntry {
   title: string;
   detail: string;
   tone: 'neutral' | 'good' | 'bad';
+}
+
+export interface BriefingSummary {
+  headline: string;
+  overview: string;
+  threatLabel: string;
+  publicMood: string;
+  recommendation: string;
+  operationReadiness: string;
+  researchFocus: string;
+  recentConsequences: string[];
+}
+
+export interface EndingDefinition {
+  id: string;
+  title: string;
+  status: Status;
+  summary: string;
+  conditionText: string;
 }
 
 export interface PendingEffect {
